@@ -1,24 +1,16 @@
 "use client";
 
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { isSessionExpired } from "./api";
 import {
   MAX_TRANSIENT_RETRIES,
   retryDelayWithBackoff,
   shouldRetryRequest,
 } from "./retryPolicy";
 
-/**
- * Global React Query caching strategy.
- *
- * List-style data (groups, expenses, ledger, treasury, history) changes
- * rarely and is always re-validated by `invalidateQueries` after every
- * mutation, so a modest `staleTime` is safe: navigating between pages or
- * re-focusing the tab renders cached data instantly (stale-while-revalidate)
- * instead of re-fetching on every mount. Mutations still force a refetch via
- * invalidation — `staleTime` only affects reads, never write-through.
- */
+import { QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { isSessionExpired } from "./api";
+
 
 /**
  * How long a query's data is considered fresh. While fresh, mounts and
@@ -60,13 +52,9 @@ export function queryRetry(failureCount: number, error: unknown): boolean {
 export function queryRetryDelay(failureCount: number, error: unknown): number {
   return retryDelayWithBackoff(failureCount, error, { jitter: 0.2 });
 }
-
 /**
- * Create the app's singleton QueryClient with project-wide defaults.
- *
- * A factory (rather than a module-level instance) keeps the client out of
- * module scope so each browser session — and each React state initializer —
- * gets a fresh, isolated cache.
+ * Factory for creating a configured QueryClient instance with centralized
+ * caching, garbage collection, and robust error handling policies.
  */
 export function createQueryClient(): QueryClient {
   const mutationCache = new MutationCache({
@@ -79,9 +67,6 @@ export function createQueryClient(): QueryClient {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         toast.error("Network unavailable. Your transaction could not be submitted.");
       }
-      // Leave mutations in a recoverable state while the browser is offline so
-      // they can resume cleanly once connectivity returns. The app-level forms
-      // already gate submit buttons when `navigator.onLine` is false.
     },
   });
 
@@ -92,19 +77,12 @@ export function createQueryClient(): QueryClient {
         staleTime: DEFAULT_STALE_TIME_MS,
         gcTime: DEFAULT_GC_TIME_MS,
         networkMode: "offlineFirst",
-        // Revalidate stale queries when the user returns to the tab while online;
-        // fresh queries (within `staleTime`) or offline state avoids futile network hits.
         refetchOnWindowFocus: () => (typeof navigator !== "undefined" ? navigator.onLine : true),
         retry: queryRetry,
         retryDelay: queryRetryDelay,
       },
       mutations: {
         networkMode: "always",
-        // Mutations submit transactions and create records, which are not
-        // idempotent in general: a retry after a timeout could double-submit
-        // a payment. They stay opt-in per hook — expense creation retries
-        // with an idempotency key (see `shouldRetryExpenseCreate` in
-        // queries.ts) — rather than inheriting the query policy.
         retry: false,
         throwOnError: false,
       },

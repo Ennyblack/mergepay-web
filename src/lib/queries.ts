@@ -1161,9 +1161,13 @@ export function useBulkSettle(groupId: string) {
 }
 
 export function useCreateSettlement(groupId: string) {
+  const invalidate = useInvalidator();
   return useMutation({
     mutationFn: (data: CreateSettlementRequest) =>
       api.createSettlement(groupId, data),
+    onSuccess: () => {
+      invalidate(expenseCacheKeys(groupId));
+    },
   });
 }
 
@@ -1218,6 +1222,8 @@ export function useConfirmSettlement(groupId: string) {
       if (_data.settlement.status !== "confirmed" && _data.settlement.status !== "failed") {
         toast.info("Settlement submitted; waiting for Stellar confirmation");
       }
+      qc.invalidateQueries({ queryKey: qk.balances(groupId) });
+      qc.invalidateQueries({ queryKey: qk.ledger(groupId) });
     },
   });
 }
