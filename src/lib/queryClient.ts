@@ -1,4 +1,11 @@
-"client";
+"use client";
+
+import { MutationCache, QueryClient } from "@tanstack/react-query";
+import {
+  MAX_TRANSIENT_RETRIES,
+  retryDelayWithBackoff,
+  shouldRetryRequest,
+} from "./retryPolicy";
 
 import { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -50,44 +57,34 @@ export function queryRetryDelay(failureCount: number, error: unknown): number {
  * caching, garbage collection, and robust error handling policies.
  */
 export function createQueryClient(): QueryClient {
+  const mutationCache = new MutationCache({
+    onMutate: () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        toast.error("You are currently offline. Please reconnect before submitting changes.");
+      }
+    },
+    onError: () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        toast.error("Network unavailable. Your transaction could not be submitted.");
+      }
+    },
+  });
+
   return new QueryClient({
+    mutationCache,
     defaultOptions: {
       queries: {
-        // 30 seconds default stale time for non-critical reads
-        staleTime: 30_000,
-        // 10 minutes garbage collection time
-        gcTime: 10 * 60_000,
-        // Intelligent retry strategy: max 2 retries, exponential backoff
-        retry: (failureCount, error: any) => {
-          if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
-            return false;
-          }
-          return failureCount < 2;
-        },
-        retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30_000),
-        refetchOnWindowFocus: true,
-        refetchOnReconnect: true,
-        throwOnError: false,
-      },
-      queryCache: {
-        // Global error handler for query failures using sonner toast integration
-        onError: (error: any) => {
-          const message = error?.message || "Failed to fetch data.";
-          toast.error("Query Error", {
-            description: message,
-            id: "global-query-error",
-          });
-        },
+        staleTime: DEFAULT_STALE_TIME_MS,
+        gcTime: DEFAULT_GC_TIME_MS,
+        networkMode: "offlineFirst",
+        refetchOnWindowFocus: () => (typeof navigator !== "undefined" ? navigator.onLine : true),
+        retry: queryRetry,
+        retryDelay: queryRetryDelay,
       },
       mutations: {
-        // Global error handler for mutations using sonner toast integration
-        onError: (error: any) => {
-          const message = error?.message || "An unexpected error occurred.";
-          toast.error("Operation failed", {
-            description: message,
-            id: "global-mutation-error",
-          });
-        },
+        networkMode: "always",
+        retry: false,
+        throwOnError: false,
       },
     },
   });
